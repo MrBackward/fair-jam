@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { parseReading } from "./spotify.ts";
 
-const t = (uid: string, provider: string, queuedBy: string | null = null, removed = false) => ({
+const t = (uid: string, provider: string, queuedBy: string | null = null, removed: string[] = []) => ({
   uri: `spotify:track:${uid}`,
   uid,
   provider,
@@ -39,7 +39,7 @@ test("skips removed tracks and falls back to one host without a session", () => 
   const reading = parseReading({
     current: null,
     prev: [],
-    next: [t("n1", "context", null, true), t("n2", "context")],
+    next: [t("n1", "context", null, ["unavailable"]), t("n2", "context")],
     session: null,
     player: null,
   });

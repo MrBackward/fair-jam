@@ -29,7 +29,7 @@ const READ = `(() => {
   const track = (x) => {
     const c = x.contextTrack ?? {};
     // Spotify's own reorder matches by uri when a track has no uid, so the uri stands in for it.
-    return { uri: c.uri, uid: c.uid || c.uri, provider: x.provider, removed: Boolean(x.removed), queuedBy: c.metadata?.queued_by ?? null };
+    return { uri: c.uri, uid: c.uid || c.uri, provider: x.provider, removed: x.removed, queuedBy: c.metadata?.queued_by ?? null };
   };
   const q = f.queue.getInternalQueue();
   const s = f.session.currentSession;
@@ -57,7 +57,7 @@ function parseTrack(v: unknown, where: string): RawTrack & { removed: boolean } 
   expectShape(isObject(v), `${where} entry is not an object`);
   expectShape(isString(v.uri) && isString(v.uid), `${where} entry has no uri or uid`);
   expectShape(isString(v.provider), `${where} entry has no provider`);
-  return { uri: v.uri, uid: v.uid, provider: v.provider, queuedBy: isString(v.queuedBy) ? v.queuedBy : null, removed: v.removed === true };
+  return { uri: v.uri, uid: v.uid, provider: v.provider, queuedBy: isString(v.queuedBy) ? v.queuedBy : null, removed: Array.isArray(v.removed) && v.removed.length > 0 };
 }
 
 function parseTracks(v: unknown, where: string) {
