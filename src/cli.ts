@@ -61,6 +61,9 @@ function status(reading: Reading, plan: Reorder | null) {
   return `Jam of ${people.length} (${people.join(", ")}) · queued: ${queued} · ${verdict}${dryRun ? " (dry run)" : ""}`;
 }
 
+const stamp = () => new Date().toLocaleTimeString("en-GB");
+const log = (line: string) => console.log(`${stamp()}  ${line}`);
+
 let stopped = false;
 let wake: () => void = () => {};
 process.on("SIGINT", () => {
@@ -91,17 +94,17 @@ while (!stopped) {
     const { reading, plan } = await tick(spotify, { dryRun });
     lastError = "";
     const now = status(reading, plan);
-    if (now !== lastStatus) console.log(now);
+    if (now !== lastStatus) log(now);
     lastStatus = now;
     const line = plan ? describe(plan, reading) : "";
-    if (line && line !== lastLine) console.log(line);
+    if (line && line !== lastLine) log(line);
     lastLine = line;
   } catch (error) {
     spotify?.close();
     spotify = null;
     lastStatus = "";
     const message = (error as Error).message;
-    if (message !== lastError) console.error(`${message}. Retrying every ${values.interval}s.`);
+    if (message !== lastError) log(`${message}. Retrying every ${values.interval}s.`);
     lastError = message;
   }
   if (!stopped) await pause(intervalMs);
