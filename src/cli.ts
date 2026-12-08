@@ -57,7 +57,7 @@ function status(reading: Reading, plan: Reorder | null) {
   for (const t of reading.upcoming) if (t.queued) counts.set(t.owner, (counts.get(t.owner) ?? 0) + 1);
   const queued = [...counts].map(([owner, n]) => `${name(owner)} ${n}`).join(", ") || "nothing";
   const onePerson = new Set(reading.upcoming.map((t) => t.owner)).size < 2;
-  const verdict = onePerson ? "all one person's, nothing to rotate" : plan ? "rotating" : "in rotation";
+  const verdict = onePerson ? "all one person's, nothing to rotate" : plan ? "rotating" : "already in fair order, nothing to move";
   return `Jam of ${people.length} (${people.join(", ")}) · queued: ${queued} · ${verdict}${dryRun ? " (dry run)" : ""}`;
 }
 
