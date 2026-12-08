@@ -2,8 +2,8 @@
 import { parseArgs } from "node:util";
 import type { Owner } from "./fair-order.ts";
 import { ensureReachable } from "./launch.ts";
-import type { Reorder } from "./rotation.ts";
-import { attach, BASE, type Spotify } from "./spotify.ts";
+import { BASE, type Plan } from "./rotation.ts";
+import { attach, type Spotify } from "./spotify.ts";
 import { tick, type Reading } from "./tick.ts";
 
 const HELP = `fair-jam: keep a Spotify Jam rotating person by person.
@@ -42,14 +42,18 @@ const dryRun = values["dry-run"];
 
 const UPCOMING_SHOWN = 5;
 
-function describe(plan: Reorder, reading: Reading) {
+function describe(plan: Plan, reading: Reading) {
+  if (plan.kind === "remove") {
+    const songs = plan.tracks.length === 1 ? "1 base song" : `${plan.tracks.length} base songs`;
+    return `${dryRun ? "would drop" : "dropped"} ${songs} that someone already queued`;
+  }
   const name = (owner: Owner) => reading.names[owner] ?? owner;
   const order = [...plan.move, plan.before].slice(0, UPCOMING_SHOWN).map((t) => name(t.owner));
   const songs = plan.move.length === 1 ? "1 song" : `${plan.move.length} songs`;
   return `${dryRun ? "would move" : "moved"} ${songs} · next up: ${order.join(" → ")}`;
 }
 
-function status(reading: Reading, plan: Reorder | null) {
+function status(reading: Reading, plan: Plan | null) {
   if (!reading.jam) return "No active Jam. Waiting.";
   const name = (owner: Owner) => reading.names[owner] ?? owner;
   const people = Object.keys(reading.names).filter((o) => o !== BASE).map(name);
@@ -57,7 +61,14 @@ function status(reading: Reading, plan: Reorder | null) {
   for (const t of reading.upcoming) if (t.queued) counts.set(t.owner, (counts.get(t.owner) ?? 0) + 1);
   const queued = [...counts].map(([owner, n]) => `${name(owner)} ${n}`).join(", ") || "nothing";
   const onePerson = new Set(reading.upcoming.map((t) => t.owner)).size < 2;
-  const verdict = onePerson ? "all one person's, nothing to rotate" : plan ? "rotating" : "already in fair order, nothing to move";
+  const verdict =
+    plan?.kind === "remove"
+      ? "dropping repeats"
+      : onePerson
+        ? "all one person's, nothing to rotate"
+        : plan
+          ? "rotating"
+          : "already in fair order, nothing to move";
   return `Jam of ${people.length} (${people.join(", ")}) · queued: ${queued} · ${verdict}${dryRun ? " (dry run)" : ""}`;
 }
 

@@ -1,11 +1,9 @@
 import type { Owner } from "./fair-order.ts";
 import { connect, pageSocketUrl, type Cdp } from "./cdp.ts";
-import type { Reorder, Track } from "./rotation.ts";
+import { BASE, type Track } from "./rotation.ts";
 import type { Reading, Source } from "./tick.ts";
 
 export const HOST: Owner = "host";
-// Cannot be a Spotify username, so it never collides with a Jam member.
-export const BASE: Owner = "(base)";
 
 // Spotify minifies class names, so objects are found by the methods and own keys they carry.
 const DISCOVER = `function () {
@@ -132,12 +130,16 @@ export async function attach(port: number): Promise<Spotify> {
     async readSnapshot() {
       return parseReading(await cdp.evaluate(READ));
     },
-    async reorder({ move, before }: Reorder) {
+    async reorder({ move, before }) {
       const items = move.map(({ uri, uid }) => ({ uri, uid }));
       const anchor = { uri: before.uri, uid: before.uid };
       await cdp.evaluate(
         `globalThis.__fairJam.queue.reorderQueue(${JSON.stringify(items)}, { before: ${JSON.stringify(anchor)} }).then(() => null)`,
       );
+    },
+    async remove(tracks) {
+      const items = tracks.map(({ uri, uid }) => ({ uri, uid }));
+      await cdp.evaluate(`globalThis.__fairJam.queue.removeFromQueue(${JSON.stringify(items)}).then(() => null)`);
     },
     close: () => cdp.close(),
   };

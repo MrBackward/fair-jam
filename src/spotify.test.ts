@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { BASE, parseReading } from "./spotify.ts";
+import { BASE } from "./rotation.ts";
+import { parseReading } from "./spotify.ts";
 
 const BASE_ID = "base-interaction";
 const t = (

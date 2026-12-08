@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Owner } from "./fair-order.ts";
-import type { Reorder, Track } from "./rotation.ts";
-import { planReorder } from "./rotation.ts";
-import { BASE } from "./spotify.ts";
+import { BASE, plan, type Reorder, type Track } from "./rotation.ts";
 import { mulberry32 } from "./test-support.ts";
 import { tick, type Reading, type Source } from "./tick.ts";
 
@@ -23,6 +21,11 @@ class FakeJam implements Source {
       jam: true,
       remainingMs: null,
     };
+  }
+
+  async remove(tracks: Track[]) {
+    const gone = new Set(tracks.map((t) => t.uid));
+    this.upcoming = this.upcoming.filter((t) => !gone.has(t.uid));
   }
 
   async reorder({ move, before }: Reorder) {
@@ -55,26 +58,49 @@ function randomJam(rand: () => number) {
   const guests = ["g1", "g2", "g3"].slice(0, 1 + pick(3));
   const people = ["host", ...guests];
   const history = Array.from({ length: pick(8) }, () => people[pick(people.length)]!);
-  const queued = Array.from({ length: pick(7) }, () => people[pick(people.length)]!);
+  const queued = Array.from({ length: pick(7) }, () => (rand() < 0.25 ? BASE : people[pick(people.length)]!));
   const context = Array.from({ length: pick(8) }, () => BASE);
-  const upcoming = [...queued.map((o) => [o, true] as const), ...context.map((o) => [o, false] as const)].map(
-    ([owner, isQueued], i): Track => ({ uid: `t${i}`, uri: `spotify:track:${i}`, queued: isQueued, owner }),
-  );
+  const entries = [...queued.map((o) => [o, true] as const), ...context.map((o) => [o, false] as const)];
+  // Some base tracks, pulled or not, repeat a person's pick.
+  const picks = entries.flatMap(([owner], i) => (owner === BASE ? [] : [i]));
+  const upcoming = entries.map(([owner, isQueued], i): Track => {
+    const repeats = owner === BASE && picks.length > 0 && rand() < 0.4;
+    const uri = repeats ? `spotify:track:${picks[pick(picks.length)]}` : `spotify:track:${i}`;
+    return { uid: `t${i}`, uri, queued: isQueued, owner };
+  });
   return { jam: new FakeJam(history, upcoming), people };
 }
 
-const plans = (jam: FakeJam) => planReorder({ history: jam.history, upcoming: jam.upcoming });
+const plans = (jam: FakeJam) => plan({ history: jam.history, upcoming: jam.upcoming });
 
-test("one tick leaves nothing more to plan, across random queues", async () => {
+// Ticks until there is nothing left to plan. A remove step comes first, then at most one reorder.
+async function settle(jam: FakeJam) {
+  for (let ticks = 0; ticks < 4; ticks++) {
+    if ((await tick(jam, { dryRun: false })).plan === null) return;
+  }
+  throw new Error("the queue did not settle");
+}
+
+const personUris = (jam: FakeJam) => new Set(jam.upcoming.filter((t) => t.owner !== BASE).map((t) => t.uri));
+
+test("settles with each song once and every person's pick kept, across random queues", async () => {
   const rand = mulberry32(7);
+  let dropped = 0;
   for (let i = 0; i < 400; i++) {
     const { jam } = randomJam(rand);
-    const before = new Set(jam.upcoming.map((t) => t.uid));
+    const picks = jam.upcoming.filter((t) => t.owner !== BASE).map((t) => t.uid);
+    const before = jam.upcoming.length;
+    await settle(jam);
+    const uids = new Set(jam.upcoming.map((t) => t.uid));
+    for (const uid of picks) expect(uids.has(uid)).toBe(true);
+    const wanted = personUris(jam);
+    for (const t of jam.upcoming) if (t.owner === BASE && t.queued) expect(wanted.has(t.uri)).toBe(false);
+    dropped += before - jam.upcoming.length;
+    const settled = jam.upcoming.map((t) => t.uid);
     await tick(jam, { dryRun: false });
-    expect(plans(jam)).toBeNull();
-    expect(new Set(jam.upcoming.map((t) => t.uid))).toEqual(before);
-    expect(jam.upcoming).toHaveLength(before.size);
+    expect(jam.upcoming.map((t) => t.uid)).toEqual(settled);
   }
+  expect(dropped).toBeGreaterThan(0);
 });
 
 test("a dry run changes nothing", async () => {
@@ -88,9 +114,9 @@ test("stays converged when a guest adds a song between ticks", async () => {
   const rand = mulberry32(11);
   for (let i = 0; i < 200; i++) {
     const { jam, people } = randomJam(rand);
-    await tick(jam, { dryRun: false });
+    await settle(jam);
     jam.guestAdds(people[1 + Math.floor(rand() * (people.length - 1))]!);
-    await tick(jam, { dryRun: false });
+    await settle(jam);
     expect(plans(jam)).toBeNull();
   }
 });
@@ -101,7 +127,7 @@ test("a track change between read and apply is a no-op that the next tick fixes"
   for (let i = 0; i < 200; i++) {
     const { jam } = randomJam(rand);
     const planned = plans(jam);
-    if (!planned) continue;
+    if (planned?.kind !== "reorder") continue;
     jam.beforeReorder = () => {
       jam.beforeReorder = null;
       jam.advance();
@@ -113,7 +139,7 @@ test("a track change between read and apply is a no-op that the next tick fixes"
       noOps++;
       expect(jam.upcoming.map((t) => t.uid).join()).toBe(before.split(",").slice(1).join());
     }
-    await tick(jam, { dryRun: false });
+    await settle(jam);
     expect(plans(jam)).toBeNull();
   }
   expect(noOps).toBeGreaterThan(0);
@@ -121,7 +147,7 @@ test("a track change between read and apply is a no-op that the next tick fixes"
 
 test("skips the tick near the end of the current track", async () => {
   const { jam } = randomJam(mulberry32(5));
-  const near: Source = { reorder: jam.reorder.bind(jam), readSnapshot: async () => ({ ...(await jam.readSnapshot()), remainingMs: 3000 }) };
+  const near: Source = { reorder: jam.reorder.bind(jam), remove: jam.remove.bind(jam), readSnapshot: async () => ({ ...(await jam.readSnapshot()), remainingMs: 3000 }) };
   const before = JSON.stringify(jam.upcoming);
   const result = await tick(near, { dryRun: false });
   expect(result.plan).toBeNull();
