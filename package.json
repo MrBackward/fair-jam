@@ -2,7 +2,11 @@
   "name": "fair-jam",
   "private": true,
   "type": "module",
+  "bin": {
+    "fair-jam": "src/cli.ts"
+  },
   "scripts": {
+    "start": "bun src/cli.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
