@@ -31,11 +31,14 @@ Press Ctrl-C to stop. The queue stays as it was.
 
 Try `bun start --dry-run` first. It prints what fair-jam would change and changes nothing.
 
-fair-jam prints a line when it changes the queue:
+fair-jam prints who is in the Jam and what is queued whenever that changes, and a line each time it moves songs:
 
 ```
+Jam of 3 (You, Alice, Bob) · queued: Alice 3, Bob 1 · rotating
 moved 3 songs · next up: Alice → You → Bob → Alice
 ```
+
+With only your own songs queued there is nothing to rotate, and it says so.
 
 ## Flags
 

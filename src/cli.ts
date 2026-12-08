@@ -49,6 +49,18 @@ function describe(plan: Reorder, reading: Reading) {
   return `${dryRun ? "would move" : "moved"} ${songs} · next up: ${order.join(" → ")}`;
 }
 
+function status(reading: Reading, plan: Reorder | null) {
+  if (!reading.jam) return "No active Jam. Waiting.";
+  const name = (owner: Owner) => reading.names[owner] ?? owner;
+  const people = Object.keys(reading.names).map(name);
+  const counts = new Map<Owner, number>();
+  for (const t of reading.upcoming) if (t.queued) counts.set(t.owner, (counts.get(t.owner) ?? 0) + 1);
+  const queued = [...counts].map(([owner, n]) => `${name(owner)} ${n}`).join(", ") || "nothing";
+  const onePerson = new Set(reading.upcoming.map((t) => t.owner)).size < 2;
+  const verdict = onePerson ? "all one person's, nothing to rotate" : plan ? "rotating" : "in rotation";
+  return `Jam of ${people.length} (${people.join(", ")}) · queued: ${queued} · ${verdict}${dryRun ? " (dry run)" : ""}`;
+}
+
 let stopped = false;
 let wake: () => void = () => {};
 process.on("SIGINT", () => {
@@ -70,7 +82,7 @@ try {
 
 let spotify: Spotify | null = null;
 let lastLine = "";
-let lastJam: boolean | null = null;
+let lastStatus = "";
 let lastError = "";
 
 while (!stopped) {
@@ -78,17 +90,16 @@ while (!stopped) {
     spotify ??= await attach(port);
     const { reading, plan } = await tick(spotify, { dryRun });
     lastError = "";
-    if (reading.jam !== lastJam) {
-      lastJam = reading.jam;
-      console.log(reading.jam ? `Jam of ${Object.keys(reading.names).length} found${dryRun ? " (dry run)" : ""}.` : "No active Jam. Waiting.");
-    }
+    const now = status(reading, plan);
+    if (now !== lastStatus) console.log(now);
+    lastStatus = now;
     const line = plan ? describe(plan, reading) : "";
     if (line && line !== lastLine) console.log(line);
     lastLine = line;
   } catch (error) {
     spotify?.close();
     spotify = null;
-    lastJam = null;
+    lastStatus = "";
     const message = (error as Error).message;
     if (message !== lastError) console.error(`${message}. Retrying every ${values.interval}s.`);
     lastError = message;
