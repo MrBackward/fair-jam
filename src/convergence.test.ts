@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Owner } from "./fair-order.ts";
 import type { Reorder, Track } from "./rotation.ts";
 import { planReorder } from "./rotation.ts";
+import { BASE } from "./spotify.ts";
 import { mulberry32 } from "./test-support.ts";
 import { tick, type Reading, type Source } from "./tick.ts";
 
@@ -55,7 +56,7 @@ function randomJam(rand: () => number) {
   const people = ["host", ...guests];
   const history = Array.from({ length: pick(8) }, () => people[pick(people.length)]!);
   const queued = Array.from({ length: pick(7) }, () => people[pick(people.length)]!);
-  const context = Array.from({ length: pick(8) }, () => "host");
+  const context = Array.from({ length: pick(8) }, () => BASE);
   const upcoming = [...queued.map((o) => [o, true] as const), ...context.map((o) => [o, false] as const)].map(
     ([owner, isQueued], i): Track => ({ uid: `t${i}`, uri: `spotify:track:${i}`, queued: isQueued, owner }),
   );
@@ -125,4 +126,18 @@ test("skips the tick near the end of the current track", async () => {
   const result = await tick(near, { dryRun: false });
   expect(result.plan).toBeNull();
   expect(JSON.stringify(jam.upcoming)).toBe(before);
+});
+
+test("a host with queued picks and a base playlist alternates, then settles", async () => {
+  const upcoming = [
+    ...[0, 1, 2].map((i): Track => ({ uid: `h${i}`, uri: `spotify:track:h${i}`, queued: true, owner: "host" })),
+    ...[0, 1, 2].map((i): Track => ({ uid: `b${i}`, uri: `spotify:track:b${i}`, queued: false, owner: BASE })),
+  ];
+  const jam = new FakeJam([], upcoming);
+  await tick(jam, { dryRun: false });
+  expect(jam.upcoming.map((t) => t.owner)).toEqual(["host", BASE, "host", BASE, "host", BASE]);
+  expect(plans(jam)).toBeNull();
+  const settled = jam.upcoming.map((t) => t.uid);
+  await tick(jam, { dryRun: false });
+  expect(jam.upcoming.map((t) => t.uid)).toEqual(settled);
 });

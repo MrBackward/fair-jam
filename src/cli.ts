@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import type { Owner } from "./fair-order.ts";
 import { ensureReachable } from "./launch.ts";
 import type { Reorder } from "./rotation.ts";
-import { attach, type Spotify } from "./spotify.ts";
+import { attach, BASE, type Spotify } from "./spotify.ts";
 import { tick, type Reading } from "./tick.ts";
 
 const HELP = `fair-jam: keep a Spotify Jam rotating person by person.
@@ -52,7 +52,7 @@ function describe(plan: Reorder, reading: Reading) {
 function status(reading: Reading, plan: Reorder | null) {
   if (!reading.jam) return "No active Jam. Waiting.";
   const name = (owner: Owner) => reading.names[owner] ?? owner;
-  const people = Object.keys(reading.names).map(name);
+  const people = Object.keys(reading.names).filter((o) => o !== BASE).map(name);
   const counts = new Map<Owner, number>();
   for (const t of reading.upcoming) if (t.queued) counts.set(t.owner, (counts.get(t.owner) ?? 0) + 1);
   const queued = [...counts].map(([owner, n]) => `${name(owner)} ${n}`).join(", ") || "nothing";

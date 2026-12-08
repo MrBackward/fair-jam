@@ -4,6 +4,8 @@ import type { Reorder, Track } from "./rotation.ts";
 import type { Reading, Source } from "./tick.ts";
 
 export const HOST: Owner = "host";
+// Cannot be a Spotify username, so it never collides with a Jam member.
+export const BASE: Owner = "(base)";
 
 // Spotify minifies class names, so objects are found by the methods and own keys they carry.
 const DISCOVER = `function () {
@@ -29,7 +31,7 @@ const READ = `(() => {
   const track = (x) => {
     const c = x.contextTrack ?? {};
     // Spotify's own reorder matches by uri when a track has no uid, so the uri stands in for it.
-    return { uri: c.uri, uid: c.uid || c.uri, provider: x.provider, removed: x.removed, queuedBy: c.metadata?.queued_by ?? null };
+    return { uri: c.uri, uid: c.uid || c.uri, provider: x.provider, removed: x.removed, queuedBy: c.metadata?.queued_by ?? null, interactionId: c.metadata?.interaction_id ?? null };
   };
   const q = f.queue.getInternalQueue();
   const s = f.session.currentSession;
@@ -43,7 +45,7 @@ const READ = `(() => {
   };
 })()`;
 
-type RawTrack = { uri: string; uid: string; provider: string; queuedBy: string | null };
+type RawTrack = { uri: string; uid: string; provider: string; queuedBy: string | null; interactionId: string | null };
 type Member = { username: string; displayName: string | null; isCurrentUser: boolean };
 
 function expectShape(ok: boolean, what: string): asserts ok {
@@ -57,7 +59,7 @@ function parseTrack(v: unknown, where: string): RawTrack & { removed: boolean } 
   expectShape(isObject(v), `${where} entry is not an object`);
   expectShape(isString(v.uri) && isString(v.uid), `${where} entry has no uri or uid`);
   expectShape(isString(v.provider), `${where} entry has no provider`);
-  return { uri: v.uri, uid: v.uid, provider: v.provider, queuedBy: isString(v.queuedBy) ? v.queuedBy : null, removed: Array.isArray(v.removed) && v.removed.length > 0 };
+  return { uri: v.uri, uid: v.uid, provider: v.provider, queuedBy: isString(v.queuedBy) ? v.queuedBy : null, interactionId: isString(v.interactionId) ? v.interactionId : null, removed: Array.isArray(v.removed) && v.removed.length > 0 };
 }
 
 function parseTracks(v: unknown, where: string) {
@@ -95,11 +97,18 @@ export function parseReading(raw: unknown): Reading {
     for (const m of members) names[m.username] = m.displayName ?? m.username;
   }
   names[host] = "You";
+  names[BASE] = "Base";
 
-  const ownerOf = (t: RawTrack) => t.queuedBy ?? host;
   const current = raw.current === null ? null : parseTrack(raw.current, "current track");
   const prev = parseTracks(raw.prev, "previous tracks");
   const next = parseTracks(raw.next, "next tracks");
+
+  // Spotify stamps a base track pulled into the queue with the host's name but keeps the base playlist's interaction id.
+  const isBase = (t: RawTrack) => t.provider !== "queue";
+  const baseTrack = next.find(isBase) ?? (current && isBase(current) ? current : undefined) ?? prev.findLast(isBase);
+  const marker = baseTrack?.interactionId ?? null;
+  const ownerOf = (t: RawTrack) =>
+    isBase(t) || (marker !== null && t.interactionId === marker) ? BASE : (t.queuedBy ?? host);
 
   const upcoming: Track[] = next.map((t) => ({ uid: t.uid, uri: t.uri, queued: t.provider === "queue", owner: ownerOf(t) }));
   const history = [...(current ? [current] : []), ...prev.reverse()].map(ownerOf);

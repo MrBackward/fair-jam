@@ -1,13 +1,23 @@
 import { expect, test } from "bun:test";
-import { parseReading } from "./spotify.ts";
+import { BASE, parseReading } from "./spotify.ts";
 
-const t = (uid: string, provider: string, queuedBy: string | null = null, removed: string[] = []) => ({
+const BASE_ID = "base-interaction";
+const t = (
+  uid: string,
+  provider: string,
+  queuedBy: string | null = null,
+  interactionId: string | null = null,
+  removed: string[] = [],
+) => ({
   uri: `spotify:track:${uid}`,
   uid,
   provider,
   removed,
   queuedBy,
+  interactionId,
 });
+const base = (uid: string) => t(uid, "context", null, BASE_ID);
+const pulled = (uid: string) => t(uid, "queue", "u-host", BASE_ID);
 const session = {
   active: true,
   members: [
@@ -16,30 +26,84 @@ const session = {
   ],
 };
 
-test("owns context tracks as the host and queued tracks as their adder", () => {
+test("owns base tracks as Base and picks as their adder", () => {
   const reading = parseReading({
-    current: t("c", "context"),
-    prev: [t("p1", "context"), t("p2", "queue", "u-guest")],
-    next: [t("n1", "queue", "u-guest"), t("n2", "queue", "u-host"), t("n3", "context")],
+    current: base("c"),
+    prev: [base("p1"), t("p2", "queue", "u-guest", "g1")],
+    next: [t("n1", "queue", "u-guest", "g2"), t("n2", "queue", "u-host", "h1"), base("n3")],
     session,
     player: null,
   });
-  expect(reading.history).toEqual(["u-host", "u-guest", "u-host"]);
+  expect(reading.history).toEqual([BASE, "u-guest", BASE]);
   expect(reading.upcoming.map((x) => [x.owner, x.queued])).toEqual([
     ["u-guest", true],
     ["u-host", true],
-    ["u-host", false],
+    [BASE, false],
   ]);
-  expect(reading.names).toEqual({ "u-host": "You", "u-guest": "Gus" });
+  expect(reading.names).toEqual({ "u-host": "You", "u-guest": "Gus", [BASE]: "Base" });
   expect(reading.jam).toBe(true);
   expect(reading.remainingMs).toBeNull();
+});
+
+test("a queue entry sharing the base interaction id is Base even though the host queued it", () => {
+  const reading = parseReading({
+    current: base("c"),
+    prev: [],
+    next: [pulled("n1"), t("n2", "queue", "u-host", "h1"), base("n3")],
+    session,
+    player: null,
+  });
+  expect(reading.upcoming.map((x) => x.owner)).toEqual([BASE, "u-host", BASE]);
+});
+
+test("history follows the same rule", () => {
+  const reading = parseReading({
+    current: pulled("c"),
+    prev: [t("p1", "queue", "u-host", "h1"), pulled("p2"), base("p3")],
+    next: [base("n1")],
+    session,
+    player: null,
+  });
+  expect(reading.history).toEqual([BASE, BASE, BASE, "u-host"]);
+});
+
+test("takes the base marker from the current track, then from history", () => {
+  const fromCurrent = parseReading({
+    current: base("c"),
+    prev: [],
+    next: [pulled("n1")],
+    session,
+    player: null,
+  });
+  expect(fromCurrent.upcoming.map((x) => x.owner)).toEqual([BASE]);
+
+  const fromHistory = parseReading({
+    current: pulled("c"),
+    prev: [base("p1")],
+    next: [pulled("n1"), t("n2", "queue", "u-host", "h1")],
+    session,
+    player: null,
+  });
+  expect(fromHistory.upcoming.map((x) => x.owner)).toEqual([BASE, "u-host"]);
+});
+
+test("without any base track, queue entries fall back to their adder and null ids never match", () => {
+  const reading = parseReading({
+    current: t("c", "queue", "u-host"),
+    prev: [t("p1", "queue", "u-guest")],
+    next: [t("n1", "queue", "u-guest"), t("n2", "queue", null), t("n3", "queue", "u-host")],
+    session,
+    player: null,
+  });
+  expect(reading.upcoming.map((x) => x.owner)).toEqual(["u-guest", "u-host", "u-host"]);
+  expect(reading.history).toEqual(["u-host", "u-guest"]);
 });
 
 test("skips removed tracks and falls back to one host without a session", () => {
   const reading = parseReading({
     current: null,
     prev: [],
-    next: [t("n1", "context", null, ["unavailable"]), t("n2", "context")],
+    next: [t("n1", "context", null, null, ["unavailable"]), t("n2", "context")],
     session: null,
     player: null,
   });
