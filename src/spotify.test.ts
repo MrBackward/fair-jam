@@ -29,6 +29,7 @@ const session = {
 
 test("owns base tracks as Base and picks as their adder", () => {
   const reading = parseReading({
+    revision: "7",
     current: base("c"),
     prev: [base("p1"), t("p2", "queue", "u-guest", "g1")],
     next: [t("n1", "queue", "u-guest", "g2"), t("n2", "queue", "u-host", "h1"), base("n3")],
@@ -44,10 +45,12 @@ test("owns base tracks as Base and picks as their adder", () => {
   expect(reading.names).toEqual({ "u-host": "You", "u-guest": "Gus", [BASE]: "Base" });
   expect(reading.jam).toBe(true);
   expect(reading.remainingMs).toBeNull();
+  expect(reading.revision).toBe("7");
 });
 
 test("a queue entry sharing the base interaction id is Base even though the host queued it", () => {
   const reading = parseReading({
+    revision: "7",
     current: base("c"),
     prev: [],
     next: [pulled("n1"), t("n2", "queue", "u-host", "h1"), base("n3")],
@@ -59,6 +62,7 @@ test("a queue entry sharing the base interaction id is Base even though the host
 
 test("history follows the same rule", () => {
   const reading = parseReading({
+    revision: "7",
     current: pulled("c"),
     prev: [t("p1", "queue", "u-host", "h1"), pulled("p2"), base("p3")],
     next: [base("n1")],
@@ -70,6 +74,7 @@ test("history follows the same rule", () => {
 
 test("takes the base marker from the current track, then from history", () => {
   const fromCurrent = parseReading({
+    revision: "7",
     current: base("c"),
     prev: [],
     next: [pulled("n1")],
@@ -79,6 +84,7 @@ test("takes the base marker from the current track, then from history", () => {
   expect(fromCurrent.upcoming.map((x) => x.owner)).toEqual([BASE]);
 
   const fromHistory = parseReading({
+    revision: "7",
     current: pulled("c"),
     prev: [base("p1")],
     next: [pulled("n1"), t("n2", "queue", "u-host", "h1")],
@@ -90,6 +96,7 @@ test("takes the base marker from the current track, then from history", () => {
 
 test("without any base track, queue entries fall back to their adder and null ids never match", () => {
   const reading = parseReading({
+    revision: "7",
     current: t("c", "queue", "u-host"),
     prev: [t("p1", "queue", "u-guest")],
     next: [t("n1", "queue", "u-guest"), t("n2", "queue", null), t("n3", "queue", "u-host")],
@@ -102,6 +109,7 @@ test("without any base track, queue entries fall back to their adder and null id
 
 test("skips removed tracks and falls back to one host without a session", () => {
   const reading = parseReading({
+    revision: "7",
     current: null,
     prev: [],
     next: [t("n1", "context", null, null, ["unavailable"]), t("n2", "context")],
@@ -116,7 +124,7 @@ test("skips removed tracks and falls back to one host without a session", () => 
 test("computes the time left from the player state", () => {
   const now = Date.now();
   const reading = parseReading({
-    current: null, prev: [], next: [], session: null,
+    revision: "7", current: null, prev: [], next: [], session: null,
     player: { position: 1000, duration: 11_000, timestamp: now - 2000, isPaused: false, speed: 1 },
   });
   expect(reading.remainingMs).toBeGreaterThan(7500);
@@ -124,10 +132,17 @@ test("computes the time left from the player state", () => {
 });
 
 test("names what is missing when the shape is wrong", () => {
-  expect(() => parseReading({ current: null, prev: [], next: [{ uri: "x" }], session: null, player: null })).toThrow(
+  expect(() => parseReading({ revision: "7", current: null, prev: [], next: [{ uri: "x" }], session: null, player: null })).toThrow(
     /next tracks entry has no uri or uid/,
   );
-  expect(() => parseReading({ current: null, prev: [], next: [], session: { active: true, members: [] }, player: null })).toThrow(
+  expect(() => parseReading({ revision: "7", current: null, prev: [], next: [], session: { active: true, members: [] }, player: null })).toThrow(
     /current user/,
   );
+});
+
+test("fails clearly when the queue has no revision", () => {
+  expect(() => parseReading({ revision: null, current: null, prev: [], next: [], session: null, player: null })).toThrow(
+    /no revision/,
+  );
+  expect(() => parseReading({ current: null, prev: [], next: [], session: null, player: null })).toThrow(/no revision/);
 });

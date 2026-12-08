@@ -32,9 +32,11 @@ const READ = `(() => {
     return { uri: c.uri, uid: c.uid || c.uri, provider: x.provider, removed: x.removed, queuedBy: c.metadata?.queued_by ?? null, interactionId: c.metadata?.interaction_id ?? null };
   };
   const q = f.queue.getInternalQueue();
+  const revision = q.queueRevision == null ? null : String(q.queueRevision);
   const s = f.session.currentSession;
   const p = f.player?.getState?.();
   return {
+    revision,
     current: q.track ? track(q.track) : null,
     next: q.nextTracks.map(track),
     prev: q.prevTracks.map(track),
@@ -85,6 +87,7 @@ function remainingMs(player: unknown): number | null {
 
 export function parseReading(raw: unknown): Reading {
   expectShape(isObject(raw), "the queue read returned no object");
+  expectShape(isString(raw.revision), "the queue has no revision");
   const members = parseMembers(raw.session);
   let host = HOST;
   const names: Record<Owner, string> = {};
@@ -110,7 +113,7 @@ export function parseReading(raw: unknown): Reading {
 
   const upcoming: Track[] = next.map((t) => ({ uid: t.uid, uri: t.uri, queued: t.provider === "queue", owner: ownerOf(t) }));
   const history = [...(current ? [current] : []), ...prev.reverse()].map(ownerOf);
-  return { history, upcoming, names, jam: members !== null, remainingMs: remainingMs(raw.player) };
+  return { history, upcoming, names, jam: members !== null, remainingMs: remainingMs(raw.player), revision: raw.revision };
 }
 
 export type Spotify = Source & { close(): void };
@@ -126,20 +129,24 @@ export async function attach(port: number): Promise<Spotify> {
     throw error;
   }
 
+  // The revision check and the write run in one expression, so nothing can change the queue between them.
+  const guarded = async (call: string, revision: string) =>
+    (await cdp.evaluate(
+      `(() => { const queue = globalThis.__fairJam.queue; if (String(queue.getInternalQueue().queueRevision) !== ${JSON.stringify(revision)}) return false; return ${call}.then(() => true); })()`,
+    )) === true;
+
   return {
     async readSnapshot() {
       return parseReading(await cdp.evaluate(READ));
     },
-    async reorder({ move, before }) {
+    async reorder({ move, before }, revision) {
       const items = move.map(({ uri, uid }) => ({ uri, uid }));
       const anchor = { uri: before.uri, uid: before.uid };
-      await cdp.evaluate(
-        `globalThis.__fairJam.queue.reorderQueue(${JSON.stringify(items)}, { before: ${JSON.stringify(anchor)} }).then(() => null)`,
-      );
+      return guarded(`queue.reorderQueue(${JSON.stringify(items)}, { before: ${JSON.stringify(anchor)} })`, revision);
     },
-    async remove(tracks) {
+    async remove(tracks, revision) {
       const items = tracks.map(({ uri, uid }) => ({ uri, uid }));
-      await cdp.evaluate(`globalThis.__fairJam.queue.removeFromQueue(${JSON.stringify(items)}).then(() => null)`);
+      return guarded(`queue.removeFromQueue(${JSON.stringify(items)})`, revision);
     },
     close: () => cdp.close(),
   };

@@ -11,7 +11,7 @@ const HELP = `fair-jam: keep a Spotify Jam rotating person by person.
 Usage: fair-jam [options]
 
   --port <n>        Spotify debug port (default 9222)
-  --interval <s>    Seconds between checks (default 5)
+  --interval <s>    Seconds between checks (default 3)
   --dry-run         Print what would change without changing anything
   --relaunch        Quit and restart a running Spotify that has no debug port
   --help            Show this text
@@ -20,7 +20,7 @@ Usage: fair-jam [options]
 const { values } = parseArgs({
   options: {
     port: { type: "string", default: "9222" },
-    interval: { type: "string", default: "5" },
+    interval: { type: "string", default: "3" },
     "dry-run": { type: "boolean", default: false },
     relaunch: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
@@ -53,7 +53,7 @@ function describe(plan: Plan, reading: Reading) {
   return `${dryRun ? "would move" : "moved"} ${songs} · next up: ${order.join(" → ")}`;
 }
 
-function status(reading: Reading, plan: Plan | null) {
+function status(reading: Reading, plan: Plan | null, held: boolean) {
   if (!reading.jam) return "No active Jam. Waiting.";
   const name = (owner: Owner) => reading.names[owner] ?? owner;
   const people = Object.keys(reading.names).filter((o) => o !== BASE).map(name);
@@ -62,13 +62,15 @@ function status(reading: Reading, plan: Plan | null) {
   const queued = [...counts].map(([owner, n]) => `${name(owner)} ${n}`).join(", ") || "nothing";
   const onePerson = new Set(reading.upcoming.map((t) => t.owner)).size < 2;
   const verdict =
-    plan?.kind === "remove"
-      ? "dropping repeats"
-      : onePerson
-        ? "all one person's, nothing to rotate"
-        : plan
-          ? "rotating"
-          : "already in fair order, nothing to move";
+    plan && held
+      ? "waiting for the queue to settle"
+      : plan?.kind === "remove"
+        ? "dropping repeats"
+        : onePerson
+          ? "all one person's, nothing to rotate"
+          : plan
+            ? "rotating"
+            : "already in fair order, nothing to move";
   return `Jam of ${people.length} (${people.join(", ")}) · queued: ${queued} · ${verdict}${dryRun ? " (dry run)" : ""}`;
 }
 
@@ -98,22 +100,26 @@ let spotify: Spotify | null = null;
 let lastLine = "";
 let lastStatus = "";
 let lastError = "";
+let settledRevision: string | null = null;
 
 while (!stopped) {
   try {
     spotify ??= await attach(port);
-    const { reading, plan } = await tick(spotify, { dryRun });
+    const { reading, plan, held, skipped } = await tick(spotify, { dryRun, settledRevision });
+    settledRevision = reading.revision;
     lastError = "";
-    const now = status(reading, plan);
+    const now = status(reading, plan, held);
     if (now !== lastStatus) log(now);
     lastStatus = now;
-    const line = plan ? describe(plan, reading) : "";
+    if (skipped) log("the queue changed just before the write, so nothing was moved");
+    const line = plan && !held && !skipped ? describe(plan, reading) : "";
     if (line && line !== lastLine) log(line);
     lastLine = line;
   } catch (error) {
     spotify?.close();
     spotify = null;
     lastStatus = "";
+    settledRevision = null;
     const message = (error as Error).message;
     if (message !== lastError) log(`${message}. Retrying every ${values.interval}s.`);
     lastError = message;
