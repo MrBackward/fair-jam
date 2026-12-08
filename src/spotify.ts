@@ -28,7 +28,8 @@ const READ = `(() => {
   if (!f) throw new Error("fair-jam handles are gone from the page");
   const track = (x) => {
     const c = x.contextTrack ?? {};
-    return { uri: c.uri, uid: c.uid, provider: x.provider, removed: Boolean(x.removed), queuedBy: c.metadata?.queued_by ?? null };
+    // Spotify's own reorder matches by uri when a track has no uid, so the uri stands in for it.
+    return { uri: c.uri, uid: c.uid || c.uri, provider: x.provider, removed: Boolean(x.removed), queuedBy: c.metadata?.queued_by ?? null };
   };
   const q = f.queue.getInternalQueue();
   const s = f.session.currentSession;
