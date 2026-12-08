@@ -19,7 +19,7 @@ Run fair-jam on the Mac that hosts the Jam.
 ## Install and run
 
 ```sh
-git clone <this repository> fair-jam
+git clone git@github.com:MrBackward/fair-jam.git
 cd fair-jam
 bun install
 bun start
