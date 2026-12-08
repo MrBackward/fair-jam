@@ -8,6 +8,8 @@ It is for the person hosting the Jam. Guests join and queue through the normal J
 
 The playlist your Jam started from, the base playlist, takes its own turn like a person. The songs you queue yourself are your turn, so with a friend the order is You, Friend, Base, and on your own it is You, Base, You, Base. Base songs come in the order Spotify would have played them. Turn on Spotify's shuffle to shuffle them. Each person's own songs keep the order they were added in. Whoever played least recently goes next, and a person who has no songs left drops out until they add more. fair-jam checks every few seconds, so a song a guest adds is slotted in on the next check.
 
+If someone queues a song that is also coming up from the base playlist, fair-jam drops the base copy from the queue so the song plays once.
+
 ## Requirements
 
 - macOS
